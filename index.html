@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>WhatsApp Viewer PRO</title>
+
+<style>
+body {
+  margin: 0;
+  font-family: Arial;
+  display: flex;
+  height: 100vh;
+}
+
+.sidebar {
+  width: 30%;
+  border-right: 1px solid #ddd;
+  display: flex;
+  flex-direction: column;
+}
+
+.search {
+  padding: 10px;
+  border-bottom: 1px solid #ddd;
+}
+
+.search input {
+  width: 100%;
+  padding: 8px;
+}
+
+.contacts {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.contact {
+  padding: 12px;
+  border-bottom: 1px solid #eee;
+  cursor: pointer;
+}
+
+.contact:hover {
+  background: #f5f5f5;
+}
+
+.chat {
+  width: 70%;
+  display: flex;
+  flex-direction: column;
+}
+
+.header {
+  padding: 15px;
+  border-bottom: 1px solid #ddd;
+  display: flex;
+  justify-content: space-between;
+}
+
+.metrics {
+  font-size: 12px;
+  color: gray;
+}
+
+.messages {
+  flex: 1;
+  padding: 20px;
+  overflow-y: auto;
+  background: #e5ddd5;
+  display: flex;
+  flex-direction: column;
+}
+
+.message {
+  max-width: 60%;
+  padding: 10px;
+  margin: 5px 0;
+  border-radius: 10px;
+}
+
+.user {
+  background: #fff;
+  align-self: flex-start;
+}
+
+.assistant {
+  background: #dcf8c6;
+  align-self: flex-end;
+}
+
+.time {
+  font-size: 10px;
+  color: gray;
+  margin-top: 5px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="sidebar">
+  <div class="search">
+    <input type="text" placeholder="Buscar..." onkeyup="filterContacts(this.value)">
+  </div>
+  <div class="contacts" id="contacts"></div>
+</div>
+
+<div class="chat">
+  <div class="header">
+    <div id="chatHeader">Selecciona conversación</div>
+    <div class="metrics" id="metrics"></div>
+  </div>
+  <div class="messages" id="messages"></div>
+</div>
+
+<script>
+
+const API_URL = "https://script.googleusercontent.com/a/macros/qnt.com.co/echo?user_content_key=AWDtjMVlfTLz_-uY0j5lKQn7IObLO2GqgviPVZxTwhZwjUp3f88z3crLaneK3VLBqYHKWvhswxXTDfoVGekqu0jGSwbTlilXJL2NwGLSzpKZcOWO47IDktszNI9GnayGYifkjksnJl75W9VUoGFZ4mrT28n-tNGdztTNi26tPAXRd3LaPKsix8uhqZoz3lDojPWiU0p2QgOJRzEmQ51T439PaRK689Vyq81pN6IwL9mdmLJVdl42zQEN4RhTQWUraixQxMZp8xn8uz0BsmKM1GUAHJJyGNUHMB2aXxlIzG9ElxA5O2j0zPE&lib=MNsBzXer9zSBavOGgUPnA3UsclDyLTpXh";
+
+let dataGlobal = [];
+let selectedConversation = null;
+
+// 🔄 FETCH
+async function fetchData() {
+  try {
+    const res = await fetch(API_URL);
+    const data = await res.json();
+    dataGlobal = data;
+
+    renderContacts();
+
+    if (selectedConversation) {
+      renderMessages(selectedConversation);
+    }
+
+  } catch (err) {
+    console.error("Error:", err);
+  }
+}
+
+// 📊 AGRUPAR
+function groupByConversation(data) {
+  const groups = {};
+
+  data.forEach(row => {
+    const conv = row.conversation_id;
+    if (!conv) return;
+
+    if (!groups[conv]) groups[conv] = [];
+    groups[conv].push(row);
+  });
+
+  return groups;
+}
+
+// 🔍 BUSCADOR
+function filterContacts(value) {
+  const cleanValue = value.toString().toLowerCase().trim();
+  renderContacts(cleanValue);
+}
+
+// 🔥 DETECTORES
+function detectHumanRequest(text) {
+  if (!text) return false;
+  text = text.toLowerCase();
+  return text.includes("humano") || text.includes("asesor");
+}
+
+function isHotLead(messages) {
+  return messages.some(m =>
+    m.role === "user" &&
+    (m.message || "").toLowerCase().includes("pagar")
+  );
+}
+
+// 📞 CONTACTOS
+function renderContacts(filter = "") {
+
+  filter = filter.toString().toLowerCase();
+
+  const container = document.getElementById("contacts");
+  container.innerHTML = "";
+
+  const groups = groupByConversation(dataGlobal);
+
+  const filteredKeys = Object.keys(groups).filter(conv => {
+
+    const messages = groups[conv];
+
+    const convId = conv.toLowerCase();
+    const idCliente = (messages[0]?.id_cliente || "").toString().toLowerCase();
+
+    return (
+      convId.includes(filter) ||
+      idCliente.includes(filter) ||
+      messages.some(m =>
+        (m.message || "").toLowerCase().includes(filter)
+      )
+    );
+  });
+
+  if (filteredKeys.length === 0) {
+    container.innerHTML = "<p style='padding:10px'>No hay resultados</p>";
+    return;
+  }
+
+  filteredKeys.forEach(conv => {
+
+    const messages = groups[conv]
+      .sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+
+    const last = messages[messages.length - 1];
+
+    const div = document.createElement("div");
+    div.className = "contact";
+
+    // 🔥 Lead caliente
+    if (isHotLead(messages)) {
+      div.style.background = "#ffe6e6";
+    }
+
+    div.innerHTML = `
+      <strong>${messages[0].id_cliente}</strong><br>
+      <small>${last.message}</small><br>
+      <small>${new Date(last.created_at).toLocaleString()}</small>
+    `;
+
+    div.onclick = () => {
+      selectedConversation = conv;
+      renderMessages(conv);
+    };
+
+    container.appendChild(div);
+  });
+}
+
+// 💬 CHAT
+function renderMessages(conversationId) {
+  const container = document.getElementById("messages");
+  const header = document.getElementById("chatHeader");
+  const metrics = document.getElementById("metrics");
+
+  container.innerHTML = "";
+
+  const messages = dataGlobal
+    .filter(m => m.conversation_id === conversationId)
+    .sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+
+  if (messages.length === 0) return;
+
+  header.innerText = "Cliente: " + messages[0].id_cliente;
+
+  const total = messages.length;
+  const last = messages[messages.length - 1]?.created_at;
+
+  metrics.innerHTML = `
+    ${total} mensajes | Último: ${new Date(last).toLocaleString()}
+  `;
+
+  messages.forEach(msg => {
+    const div = document.createElement("div");
+
+    div.className = "message " + (msg.role === "assistant" ? "assistant" : "user");
+
+    // 🔴 humano
+    if (detectHumanRequest(msg.message)) {
+      div.style.border = "2px solid red";
+    }
+
+    div.innerHTML = `
+      <div>${msg.message}</div>
+      <div class="time">${new Date(msg.created_at).toLocaleString()}</div>
+    `;
+
+    container.appendChild(div);
+  });
+
+  container.scrollTop = container.scrollHeight;
+}
+
+// 🔁 AUTO REFRESH
+setInterval(fetchData, 5000);
+
+// INIT
+fetchData();
+
+</script>
+
+</body>
+</html>
